@@ -278,7 +278,7 @@ var LEAD_OUT_STAGES = ["Denied", "No longer interested", "Lost"].concat(DONE_STA
 var STAGE_VAR = { "Interested": "--s-interested", "App sent": "--s-appsent", "Applied": "--s-applied", "Approved": "--s-approved", "Signed": "--s-signed",
   "Gave deposit": "--s-signed", "Moved in": "--s-signed",
   "Denied": "--s-lost", "No longer interested": "--s-lost", "Lost": "--s-lost" };
-var S = { token: "", data: null, tab: "next", sel: "", q: "", agent: "", stage: "", full: {} };
+var S = { token: "", data: null, tab: "reply", sel: "", q: "", agent: "", stage: "", full: {} };
 var store = { get: function (k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set: function (k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch (e) { try { localStorage.removeItem(k) } catch (x) {} } } }; // too big: drop the old copy
 
 function $(id) { return document.getElementById(id) }
@@ -351,14 +351,15 @@ $("fSave").onclick = function () {
 
 // ---- focus: a time window, program, saved views. Remembered on this device.
 var TIMES = [["", "Any time"], ["0", "Today"], ["3", "3 days"], ["7", "Week"], ["14", "2 weeks"], ["30", "Month"]];
-var DEFAULT_VIEWS = [{ name: "Text next", f: { tab: "next" } }, { name: "Interested · past week", f: { tab: "all", stage: "Interested", days: "7" } },
+var DEFAULT_VIEWS = [{ name: "They texted us", f: { tab: "reply" } }, { name: "Interested · past week", f: { tab: "all", stage: "Interested", days: "7" } },
   { name: "Applied · past 2 weeks", f: { tab: "all", stage: "Applied", days: "14" } }, { name: "Program clients", f: { tab: "all", prog: "any" } },
   { name: "Showed · this week", f: { tab: "all", days: "7", src: "Calendar" } }];
-S.views = (function () { try { return JSON.parse(store.get("ajb.views")) || DEFAULT_VIEWS } catch (e) { return DEFAULT_VIEWS } })();
+S.views = (function () { try { return JSON.parse(store.get("ajb.views")) || DEFAULT_VIEWS } catch (e) { return DEFAULT_VIEWS } })()
+  .map(function (v) { return v.f && v.f.tab === "next" ? { name: v.name === "Text next" ? "They texted us" : v.name, f: Object.assign({}, v.f, { tab: "reply" }) } : v }); // "Text next" was split in three
 function saveViews() { store.set("ajb.views", JSON.stringify(S.views)) }
 function curFilters() { var f = { tab: S.tab }; ["stage", "days", "prog", "agent", "src"].forEach(function (k) { if (S[k]) f[k] = S[k] }); return f }
 function applyView(f) {
-  S.tab = f.tab || "all"; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "";
+  S.tab = f.tab === "next" ? "reply" : f.tab || "all"; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "";
   $("fStage").value = S.stage; $("fProg").value = S.prog; $("fAgent").value = S.agent; $("fSrc").value = S.src; render();
 }
 function renderViews() {
@@ -385,7 +386,7 @@ function fillFilters() {
   var fs = $("fStage"); if (fs.options.length < 2) STAGES.forEach(function (s) { var o = el("option", null, s); o.value = s; fs.append(o) });
   var fp = $("fProg"); if (fp.options.length < 2) [["any", "Any program"], ["none", "No program"]].concat((S.data.cats || []).map(function (k) { return [k.name, k.name] }))
     .forEach(function (x) { var o = el("option", null, x[1]); o.value = x[0]; fp.append(o) });
-  if (!S.restored) { S.restored = true; try { var f = JSON.parse(store.get("ajb.lf") || "null"); if (f) { S.tab = f.tab || S.tab; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "" } } catch (e) {} }
+  if (!S.restored) { S.restored = true; try { var f = JSON.parse(store.get("ajb.lf") || "null"); if (f) { S.tab = f.tab === "next" ? "reply" : f.tab || S.tab; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "" } } catch (e) {} }
   fs.value = S.stage || ""; fp.value = S.prog || ""; fa.value = S.agent || ""; $("fSrc").value = S.src || "";
 }
 
@@ -467,18 +468,23 @@ function textNext(l, d) {
   if (l.dnt || OUT_STAGES.indexOf(l.manual.stage) >= 0 || l.manual.focus === "drop") return null;
   var t = l.texts || {}, texted = S.texted[l.phone] || "";
   if (t.waiting === "you" && t.lastIn && t.lastIn.slice(0, 10) >= dayAdd(d.today, -14) && !(texted && texted >= t.lastIn)) {
-    if (/found a place/.test(l.why)) return { rank: 0, why: "Says they found a place: one last pitch", at: t.lastIn };
-    return { rank: l.stage === "Approved" ? 1 : 2, why: "They texted " + when(t.lastIn), at: t.lastIn };
+    if (/found a place/.test(l.why)) return { rank: 0, kind: "reply", why: "Says they found a place: one last pitch", at: t.lastIn };
+    return { rank: l.stage === "Approved" ? 1 : 2, kind: "reply", why: "They texted " + when(t.lastIn), at: t.lastIn };
   }
   if (!l.focus || l.manual.done || !l.due || l.due > d.today || (texted && texted.slice(0, 10) >= d.today)) return null;
-  if (l.stage === "Approved") return { rank: 1, why: "Approved: text now, push to deposit", at: l.due };
-  if (l.result === "Interested in applying" && l.stage === "Interested") return { rank: 3, why: "Wants to apply: send the app link", at: l.due };
-  if (l.zillow && /Zillow/.test(l.why) && !(t.lastOut && t.lastOut.slice(0, 10) >= l.due)) return { rank: 4, why: "Zillow: " + (l.zillow.split(" · ")[1] || "inquiry") + ", not answered", at: l.due };
-  return { rank: l.overdue ? 5 : 6, why: l.overdue ? "Follow-up overdue since " + md(l.due) : "Follow up today", at: l.due };
+  if (l.stage === "Approved") return { rank: 1, kind: "follow", why: "Approved: text now, push to deposit", at: l.due };
+  if (l.result === "Interested in applying" && l.stage === "Interested") return { rank: 3, kind: "follow", why: "Wants to apply: send the app link", at: l.due };
+  if (l.zillow && /Zillow/.test(l.why) && !(t.lastOut && t.lastOut.slice(0, 10) >= l.due)) return { rank: 4, kind: "inquiry", why: "Zillow: " + (l.zillow.split(" · ")[1] || "inquiry") + ", not answered", at: l.due };
+  return { rank: l.overdue ? 5 : 6, kind: "follow", why: l.overdue ? "Follow-up overdue since " + md(l.due) : "Follow up today", at: l.due };
+}
+// Most urgent first; newest first when asked (fresh inquiries and follow-ups are likelier to answer).
+function nextSort(newestFirst) {
+  return function (a, b) { var x = textNext(a, S.data), y = textNext(b, S.data); return x.rank - y.rank || (x.at < y.at ? 1 : x.at > y.at ? -1 : 0) * (newestFirst ? 1 : -1) };
 }
 var TABS = [
-  { k: "next", label: "Text next", cls: "red", test: function (l, d) { return !!textNext(l, d) },
-    sort: function (a, b) { var x = textNext(a, S.data), y = textNext(b, S.data); return x.rank - y.rank || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0) } },
+  { k: "reply", label: "They texted us", cls: "red", test: function (l, d) { var t = textNext(l, d); return !!t && t.kind === "reply" }, sort: nextSort(false) },
+  { k: "inquiry", label: "New inquiries to answer", cls: "amber", test: function (l, d) { var t = textNext(l, d); return !!t && t.kind === "inquiry" }, sort: nextSort(true) },
+  { k: "follow", label: "Follow-ups to review", cls: "", test: function (l, d) { var t = textNext(l, d); return !!t && t.kind === "follow" }, sort: nextSort(true) },
   { k: "waiting", label: "Waiting on them", cls: "", test: function (l, d) { return l.focus && l.texts && l.texts.waiting === "them" && !textNext(l, d) },
     sort: function (a, b) { return a.texts.lastOut < b.texts.lastOut ? -1 : 1 } },
   // applied (from the Applications sheet or by hand) and not done yet: approved first, then the oldest application
