@@ -58,11 +58,18 @@ header h1 { margin: 0; font-size: 20px; letter-spacing: -.01em }
 .slot.past { opacity: .62 }
 
 /* tiles */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 }
-.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; text-align: left; display: grid; gap: 2px; box-shadow: var(--shadow) }
-.tile b { font-size: 24px; font-variant-numeric: tabular-nums; line-height: 1.1 }
-.tile span { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted) }
-.tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+.tiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; display: inline-flex; align-items: baseline; gap: 6px; cursor: pointer }
+.tile b { font-size: 14px; font-variant-numeric: tabular-nums }
+.tile span { font-size: 12.5px; color: var(--fg) }
+.tile[aria-pressed="true"] { background: var(--fg); border-color: var(--fg) } .tile[aria-pressed="true"] b, .tile[aria-pressed="true"] span { color: var(--surface) }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface) }
+.seg button { border: 0; background: none; padding: 5px 10px; font-size: 12.5px; cursor: pointer; color: var(--fg) } .seg button + button { border-left: 1px solid var(--line) }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--surface) }
+.views { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0 } .views .lbl { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted) }
+.view { display: inline-flex; align-items: center; border: 1px dashed var(--line); border-radius: 999px; background: var(--sunk); font-size: 12.5px }
+.view button { border: 0; background: none; padding: 4px 4px 4px 11px; cursor: pointer; color: var(--fg) } .view .x { padding: 4px 9px 4px 4px; color: var(--muted) }
+.view[aria-pressed="true"] { border-style: solid; border-color: var(--fg) }
 .tile.red b { color: var(--red) } .tile.amber b { color: var(--amber) } .tile.blue b { color: var(--blue) } .tile.green b { color: var(--accent) }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px }
 .filters select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
@@ -201,11 +208,16 @@ details.more h3 { margin-top: 12px }
     <div class="strip-h" id="stripH">Today's showings</div>
     <div class="strip" id="strip"></div>
 
+    <div class="views" id="views"></div>
     <div class="tiles" id="tiles"></div>
     <div class="filters">
-      <select id="fAgent" aria-label="Agent"><option value="">All agents</option></select>
+      <span class="seg" id="fTime" aria-label="Last activity"></span>
       <select id="fStage" aria-label="Stage"><option value="">All stages</option></select>
+      <select id="fProg" aria-label="Program"><option value="">All programs</option></select>
+      <select id="fAgent" aria-label="Agent"><option value="">All agents</option></select>
       <select id="fSrc" aria-label="Source"><option value="">All sources</option><option>Calendar</option><option>Call list</option><option>WhatsApp</option><option>Quo</option><option>Applications</option><option>Zillow</option><option>Program email</option></select>
+      <button class="btn" id="fSave" type="button">Save view</button>
+      <button class="btn" id="fClear" type="button">Clear</button>
       <span class="muted" id="count"></span>
     </div>
 
@@ -225,6 +237,7 @@ details.more h3 { margin-top: 12px }
       <button class="btn" id="pToLeads" type="button">Leads</button>
     </header>
     <div class="tiles" id="pTiles"></div>
+    <div class="filters"><span class="seg" id="pTime" aria-label="Last contact"></span><span class="muted" id="pCount"></span></div>
     <div class="main" id="pMain">
       <div class="list" id="pList"></div>
       <section class="detail" id="pDetail"></section>
@@ -329,12 +342,51 @@ $("q").oninput = function () { S.q = this.value.trim().toLowerCase(); renderList
 $("fAgent").onchange = function () { S.agent = this.value; render() };
 $("fStage").onchange = function () { S.stage = this.value; render() };
 $("fSrc").onchange = function () { S.src = this.value; render() };
+$("fProg").onchange = function () { S.prog = this.value; render() };
+$("fClear").onclick = function () { applyView({ tab: S.tab }) };
+$("fSave").onclick = function () {
+  var name = prompt("Name this view (e.g. \"Interested · past week\")", ""); if (!name) return;
+  S.views = S.views.filter(function (v) { return v.name !== name }).concat([{ name: name, f: curFilters() }]); saveViews(); renderViews();
+};
+
+// ---- focus: a time window, program, saved views. Remembered on this device.
+var TIMES = [["", "Any time"], ["0", "Today"], ["3", "3 days"], ["7", "Week"], ["14", "2 weeks"], ["30", "Month"]];
+var DEFAULT_VIEWS = [{ name: "Text next", f: { tab: "next" } }, { name: "Interested · past week", f: { tab: "all", stage: "Interested", days: "7" } },
+  { name: "Applied · past 2 weeks", f: { tab: "all", stage: "Applied", days: "14" } }, { name: "Program clients", f: { tab: "all", prog: "any" } },
+  { name: "Showed · this week", f: { tab: "all", days: "7", src: "Calendar" } }];
+S.views = (function () { try { return JSON.parse(store.get("ajb.views")) || DEFAULT_VIEWS } catch (e) { return DEFAULT_VIEWS } })();
+function saveViews() { store.set("ajb.views", JSON.stringify(S.views)) }
+function curFilters() { var f = { tab: S.tab }; ["stage", "days", "prog", "agent", "src"].forEach(function (k) { if (S[k]) f[k] = S[k] }); return f }
+function applyView(f) {
+  S.tab = f.tab || "all"; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "";
+  $("fStage").value = S.stage; $("fProg").value = S.prog; $("fAgent").value = S.agent; $("fSrc").value = S.src; render();
+}
+function renderViews() {
+  var box = $("views"), cur = JSON.stringify(curFilters()); box.replaceChildren(el("span", "lbl", "Views"));
+  S.views.forEach(function (v, i) {
+    var w = el("span", "view"), b = el("button", null, v.name), x = el("button", "x", "×"); b.type = x.type = "button"; x.title = "Remove this view";
+    w.setAttribute("aria-pressed", String(JSON.stringify(v.f) === cur));
+    b.onclick = function () { applyView(v.f) };
+    x.onclick = function () { S.views.splice(i, 1); saveViews(); renderViews() };
+    w.append(b, x); box.append(w);
+  });
+}
+function segTime(box, cur, pick) {
+  box.replaceChildren();
+  TIMES.forEach(function (t) { var b = el("button", null, t[1]); b.type = "button"; b.setAttribute("aria-pressed", String(cur === t[0])); b.onclick = function () { pick(t[0]) }; box.append(b) });
+}
+// The newest day anything happened with a lead: a text either way, a showing, an application, a note.
+function lastAct(l) { var t = l.texts || {}; return [l.lastEvent, t.lastIn, t.lastOut, l.appDate].filter(Boolean).map(function (x) { return String(x).slice(0, 10) }).sort().pop() || "" }
 
 function fillFilters() {
   var agents = {}; S.data.leads.forEach(function (l) { l.shows.forEach(function (s) { if (s.agent) agents[s.agent] = 1 }) });
   var fa = $("fAgent"), keep = fa.value; fa.replaceChildren(el("option", null, "All agents")); fa.firstChild.value = "";
   Object.keys(agents).sort().forEach(function (a) { var o = el("option", null, a); o.value = a; fa.append(o) }); fa.value = keep;
   var fs = $("fStage"); if (fs.options.length < 2) STAGES.forEach(function (s) { var o = el("option", null, s); o.value = s; fs.append(o) });
+  var fp = $("fProg"); if (fp.options.length < 2) [["any", "Any program"], ["none", "No program"]].concat((S.data.cats || []).map(function (k) { return [k.name, k.name] }))
+    .forEach(function (x) { var o = el("option", null, x[1]); o.value = x[0]; fp.append(o) });
+  if (!S.restored) { S.restored = true; try { var f = JSON.parse(store.get("ajb.lf") || "null"); if (f) { S.tab = f.tab || S.tab; S.stage = f.stage || ""; S.days = f.days || ""; S.prog = f.prog || ""; S.agent = f.agent || ""; S.src = f.src || "" } } catch (e) {} }
+  fs.value = S.stage || ""; fp.value = S.prog || ""; fa.value = S.agent || ""; $("fSrc").value = S.src || "";
 }
 
 function hay(l) {
@@ -346,6 +398,8 @@ function pool() {
     if (S.agent && !l.shows.some(function (s) { return s.agent === S.agent })) return false;
     if (S.stage && l.stage !== S.stage) return false;
     if (S.src && (l.src || []).indexOf(S.src) < 0) return false;
+    if (S.days && lastAct(l) < dayAdd(S.data.today, -Number(S.days))) return false;
+    if (S.prog && (S.prog === "any" ? !l.prog : S.prog === "none" ? !!l.prog : l.prog !== S.prog)) return false;
     if (S.q && hay(l).indexOf(S.q) < 0 && String(l.phone).replace(/\D/g, "").indexOf(S.q.replace(/\D/g, "") || "~") < 0) return false;
     return true;
   });
@@ -354,7 +408,9 @@ function pool() {
 function render() {
   var d = S.data;
   $("built").textContent = "Updated " + md(d.builtAt.slice(0, 10)) + " " + t12(d.builtAt.slice(11));
-  renderStrip(); renderTiles(); renderList(); renderDetail();
+  segTime($("fTime"), S.days || "", function (v) { S.days = v; render() });
+  store.set("ajb.lf", JSON.stringify(curFilters()));
+  renderStrip(); renderViews(); renderTiles(); renderList(); renderDetail();
 }
 function renderStrip() {
   var box = $("strip"), list = S.data.showsToday.filter(function (s) { return s.status !== "cancelled" }); box.replaceChildren();
@@ -378,7 +434,7 @@ function renderTiles() {
     var n = base.filter(function (l) { return t.test(l, S.data) }).length;
     var b = el("button", "tile " + t.cls); b.type = "button"; b.setAttribute("aria-pressed", String(S.tab === t.k));
     b.append(el("b", null, String(n)), el("span", null, t.label));
-    b.onclick = function () { S.tab = t.k; renderTiles(); renderList() };
+    b.onclick = function () { S.tab = t.k; render() };
     box.append(b);
   });
 }
@@ -640,14 +696,18 @@ function unitsIn(towns) { return P.data.units.filter(function (u) { return towns
 function renderP() {
   var box = $("pTiles"); box.replaceChildren();
   PTABS.forEach(function (t) {
-    var n = t.units ? P.data.units.length : t.guides ? (P.data.cats || []).length : P.data.contacts.filter(t.test).length;
+    var n = t.units ? P.data.units.length : t.guides ? (P.data.cats || []).length : P.data.contacts.filter(pTimeOk).filter(t.test).length;
     var b = el("button", "tile " + t.cls); b.type = "button"; b.setAttribute("aria-pressed", String(P.tab === t.k));
     b.append(el("b", null, String(n)), el("span", null, t.label));
     b.onclick = function () { P.tab = t.k; P.sel = -1; renderP() };
     box.append(b);
   });
+  segTime($("pTime"), P.days || "", function (v) { P.days = v; renderP() });
   renderPList(); renderPDetail();
 }
+// Last contact either way: email, Quo, or a check-off. With a time window picked, only people in it.
+function pLastContact(c) { return [c.lastIn, c.lastOut, c.quo && c.quo.last, c.check && c.check.doneAt].filter(Boolean).map(function (x) { return String(x).slice(0, 10) }).sort().pop() || "" }
+function pTimeOk(c) { return !P.days || pLastContact(c) >= dayAdd(P.data.today, -Number(P.days)) }
 function renderPList() {
   var list = $("pList"), tab = PTABS.filter(function (t) { return t.k === P.tab })[0]; list.replaceChildren();
   if (tab.guides) { // every program's full how-to, open, with what to tell the client
@@ -672,7 +732,7 @@ function renderPList() {
     });
     return;
   }
-  var rows = P.data.contacts.map(function (c, i) { c.i = i; return c }).filter(tab.test).filter(function (c) {
+  var rows = P.data.contacts.map(function (c, i) { c.i = i; return c }).filter(pTimeOk).filter(tab.test).filter(function (c) {
     return !P.q || [c.org, c.name, c.title, c.email, c.phone, c.program, c.region, c.towns, c.said, c.nextStep, c.notes, c.response, c.follow, c.quo && c.quo.said, c.check && c.check.note].join(" ").toLowerCase().indexOf(P.q) >= 0;
   }).sort(function (a, b) { return (a.overdue === b.overdue ? 0 : a.overdue ? -1 : 1) || (String(a.due || "9") < String(b.due || "9") ? -1 : String(a.due || "9") > String(b.due || "9") ? 1 : 0) || (+a.rank || 9) - (+b.rank || 9) });
   // categories: a chip row to narrow to one, then one section per category with its how-to
