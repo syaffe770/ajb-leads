@@ -4,7 +4,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <script>window.SB_API_URL = "https://script.google.com/macros/s/AKfycbyD6oTNPQPTVGbp7xKY-SnIcpMYBVQpDfIdxMi2QKZBHMHD6-ZX4wTOkO_xkfP7gy8Ghw/exec";</script>
-<base target="_top">
 <meta charset="utf-8">
 <title>AJB Leads</title>
 <style>
@@ -142,6 +141,10 @@ details.more summary { cursor: pointer; color: var(--accent); font-weight: 600; 
 details.more h3 { margin-top: 12px }
 .units { display: grid; gap: 4px; font-size: 13px }
 .units a { color: var(--accent); font-weight: 600; text-decoration: none; margin-left: 6px }
+.urow .nb { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; vertical-align: middle }
+.urow .nbpic { margin-left: 0 } .urow .nbpic img { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; display: block }
+.chip.nbg.ga { background: var(--accent-soft); color: var(--accent) } .chip.nbg.gb { background: var(--blue-soft); color: var(--blue) }
+.chip.nbg.gc { background: var(--amber-soft); color: var(--amber) } .chip.nbg.gd, .chip.nbg.gf { background: var(--red-soft); color: var(--red) }
 .urow { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline }
 .urow .rent { font-weight: 650 }
 
@@ -608,6 +611,14 @@ function renderDetail() {
 function openLead(phone) { S.sel = phone; $("main").classList.add("open"); renderList(); renderDetail() }
 
 
+// Team only: building photo + "The Hill · C" (≈ = placed by location). Never copy the grade into anything sent to renters.
+function nbBits(nb) {
+  var w = el("span", "nb");
+  if (/^https:\/\//.test(nb.photo || "")) { var a = el("a", "nbpic"); a.href = nb.photo; a.target = "_blank"; a.rel = "noopener"; var i = el("img"); i.src = nb.photo; i.alt = "Building"; i.loading = "lazy"; a.append(i); w.append(a) }
+  if (nb.hood) { var c = el("span", "chip nbg g" + String(nb.grade || "?").charAt(0).toLowerCase(), (nb.approx ? "≈ " : "") + nb.hood + (nb.grade ? " · " + nb.grade : ""));
+    c.title = "Neighborhood · safety grade (team only, don't share with renters)" + (nb.approx ? ". Placed by location, not an official map" : ""); w.append(c) }
+  return w;
+}
 // Open units from the vacancy list: "123 Main St #2 · 2 BR · $1,450 · READY · voucher OK · Video"
 function unitList(units) {
   var box = el("div", "units");
@@ -617,6 +628,7 @@ function unitList(units) {
     if (u.status) r.append(el("span", "chip" + (/ready|available/i.test(u.status) && !/not/i.test(u.status) ? " unit" : ""), u.status));
     if (u.voucher) r.append(el("span", "chip blue", "voucher OK"));
     if (/^https?:\/\//.test(u.video || "")) { var v = el("a", null, "Video"); v.href = u.video; v.target = "_blank"; v.rel = "noopener"; r.append(v) }
+    if (u.nb) r.prepend(nbBits(u.nb));
     box.append(r);
   });
   return box;
