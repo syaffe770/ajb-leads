@@ -644,10 +644,18 @@ var PTABS = [
   { k: "start", label: "Start here", cls: "blue", test: function (c) { return c.state === "Start here" } },
   { k: "touch", label: "In touch", cls: "green", test: function (c) { return ["Replied", "Waiting on them", "No reply yet"].indexOf(c.state) >= 0 } },
   { k: "done", label: "Handled / snoozed", cls: "green", test: function (c) { return !!(c.check && (c.check.doneAt || c.check.snooze > P.data.today)) } },
-  { k: "all", label: "All contacts", cls: "", test: function () { return true } },
+  { k: "all", label: "All staff", cls: "", test: function () { return true } },
+  { k: "clients", label: "Clients (not staff)", cls: "", raw: true, test: function (c) { return !pOut(c) && pClient(c) } },
+  { k: "out", label: "Closed: not interested / passed along", cls: "", raw: true, test: function (c) { return pOut(c) } },
   { k: "units", label: "Voucher units", cls: "", units: true },
   { k: "guides", label: "How to: each program", cls: "blue", guides: true }
 ];
+// The work tabs are for program staff: clients and "not interested" people only show on their own tabs.
+function pWhy(c) { return (c.check && c.check.hidden) || "" }
+var P_OUT = { "not interested": "Not interested", "passed along": "Passed it along: not our contact" };
+function pOut(c) { return !!P_OUT[pWhy(c)] }
+function pClient(c) { return pWhy(c) === "client" || (!!c.tenant && pWhy(c) !== "staff") }
+PTABS.forEach(function (t) { if (t.test && !t.raw) { var f = t.test; t.test = function (c) { return !pOut(c) && !pClient(c) && f(c) } } });
 function loadPrograms(fresh) {
   $("pBuilt").textContent = "Loading…";
   call("sbProgramsData", [S.token, !!fresh], function (json) {
@@ -773,11 +781,12 @@ function renderPList() {
   rows.forEach(function (c) {
     if (cats.length && c.cat !== lastCat) { lastCat = c.cat; list.append(pCatHead((P.data.cats || []).filter(function (k) { return k.name === c.cat })[0], count[c.cat])) }
     var b = el("button", "card" + (c.i === P.sel ? " sel" : "")); b.type = "button";
-    var top = el("div", "top"); top.append(el("span", "nm", c.org || c.name), el("span", "chip " + (/waiting on us/i.test(c.state) ? "red" : c.overdue ? "amber" : ""), c.state)); b.append(top);
+    var top = el("div", "top"); top.append(el("span", "nm", c.org || c.name), pOut(c) ? el("span", "chip", "Closed") : el("span", "chip " + (/waiting on us/i.test(c.state) ? "red" : c.overdue ? "amber" : ""), c.state)); b.append(top);
     var li = pLast(c); if (li) { var lm = el("div", "last"); lm.append(el("b", null, li.ch + " " + li.who + ": "), document.createTextNode(li.text.slice(0, 110)), el("span", "muted", "  " + when(li.at))); b.append(lm) }
     b.append(el("div", "sub", [c.name, c.title, c.program].filter(Boolean).join(" · ")));
     var chips = el("div", "chips");
-    if (c.due) chips.append(el("span", "chip " + (c.overdue ? "red" : "amber"), (/waiting on us/i.test(c.state) ? "Reply " : "Nudge ") + (c.overdue ? "overdue since " : "") + md(c.due)));
+    if (pOut(c)) chips.append(el("span", "chip", P_OUT[pWhy(c)]));
+    else if (c.due) chips.append(el("span", "chip " + (c.overdue ? "red" : "amber"), (/waiting on us/i.test(c.state) ? "Reply " : "Nudge ") + (c.overdue ? "overdue since " : "") + md(c.due)));
     if (c.check && c.check.doneAt) chips.append(el("span", "chip done", "✓ Handled " + md(c.check.doneAt.slice(0, 10))));
     if (c.quo) chips.append(el("span", "chip", "Quo: " + [c.quo.calls && c.quo.calls + (c.quo.calls === 1 ? " call" : " calls"), c.quo.texts && c.quo.texts + (c.quo.texts === 1 ? " text" : " texts")].filter(Boolean).join(", ")));
     if (c.mail && c.mail.items && c.mail.items.length) chips.append(el("span", "chip", c.mail.items.length + (c.mail.items.length === 1 ? " email" : " emails")));
@@ -877,12 +886,22 @@ function pActions(c) {
   else b("✓ Handled", "primary", function (x) { save({ done: true, snooze: "" }, function () { c.state = c.lastIn ? "Waiting on them" : "No reply yet"; c.due = dayAdd(today, 7); c.overdue = false }, x) });
   if (ck.snooze > today) b("Unsnooze", "", function (x) { save({ snooze: "" }, function () { c.state = "Refresh to update" }, x) });
   else [[3, "Snooze 3 days"], [7, "Snooze 1 week"]].forEach(function (s) { b(s[1], "", function (x) { var d = dayAdd(today, s[0]); save({ snooze: d }, function () { c.state = "Snoozed"; c.due = d; c.overdue = false }, x) }) });
+  var hide = function (label, why) { b(label, "", function (x) { save({ hidden: why }, function () {}, x) }) };
+  if (pOut(c)) hide("Bring back", "");
+  else {
+    hide("Not interested", "not interested");
+    hide("Passed it along", "passed along");
+    if (pClient(c)) hide("Staff, not a client", c.tenant ? "staff" : "");
+    else hide("Client, not staff", "client");
+  }
   var dr = el("div", "pact");
   if (/@/.test(c.email || "")) b("Draft email", "", function () { pDraft(c, "email", dr) });
   if ((c.phones || []).length) b("Draft text", "", function () { pDraft(c, "text", dr) });
   box.append(row);
   if (ck.doneAt) box.append(el("div", "muted", "Handled " + when(ck.doneAt) + (ck.by ? " by " + ck.by : "") + ". A nudge comes due a week later unless they write first."));
   if (ck.snooze > today) box.append(el("div", "muted", "Snoozed until " + md(ck.snooze) + "."));
+  if (pOut(c)) box.append(el("div", "muted", "Closed (" + P_OUT[pWhy(c)].toLowerCase() + "): only on the Closed tab."));
+  else if (pClient(c)) box.append(el("div", "muted", "A client on a program, not staff: only on the Clients tab."));
   var note = el("textarea"); note.rows = 2; note.placeholder = "Note: who you spoke to, what's next…"; note.value = ck.note || "";
   var ns = el("button", "btn", "Save note"); ns.type = "button";
   ns.onclick = function () { save({ note: note.value }, function () {}, ns) };
