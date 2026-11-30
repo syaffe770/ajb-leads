@@ -838,6 +838,7 @@ function renderPDetail() {
   var head = el("div"); head.append(el("h2", null, c.org || c.name));
   var ph = el("div", "phones");
   if (c.phone) { var shownPh = /^\+1\d{10}$/.test(c.phone) ? pretty(c.phone) : c.phone; ph.append(phoneCopy(shownPh, shownPh)) }
+  (c.linked || []).forEach(function (p) { ph.append(phoneCopy(pretty(p), pretty(p))) });
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email || "")) { var em = el("a", null, c.email); em.href = "mailto:" + c.email; ph.append(em) }
   head.append(el("div", "muted", [c.name, c.title].filter(Boolean).join(" · ")), ph);
   box.append(back, head, pActions(c));
@@ -849,14 +850,8 @@ function renderPDetail() {
     ["How to approach", c.approach], ["Office", c.office], ["Confidence", c.confidence], ["Notes", c.notes]];
   var dl = el("dl", "facts"); facts.forEach(function (f) { if (f[1]) dl.append(el("dt", null, f[0]), el("dd", null, f[1])) });
   var fx = el("div"); fx.append(el("h3", null, "Details"), dl); box.append(fx);
-  if (c.mail && c.mail.items && c.mail.items.length) {
-    var mw = el("div"); mw.append(el("h3", null, "Emails (" + c.mail.items.length + ")"));
-    var mt = el("div", "thread");
-    c.mail.items.forEach(function (i) { var m = el("div", "msg" + (i.d === "o" ? " out" : "")); m.append(el("small", null, when(i.at) + " · " + (i.d === "o" ? "Us" : "Them")), el("b", null, i.s || "(no subject)"), document.createTextNode("\n" + (i.x || ""))); mt.append(m) });
-    mw.append(mt); box.append(mw); mt.scrollTop = mt.scrollHeight;
-  }
-  var qph = (c.phones || [])[0];
-  if (c.quo || qph) box.append(pQuoBox(c, qph));
+  if (c.quo) box.append(pQuoBox(c));
+  if ((c.mail && c.mail.items && c.mail.items.length) || (c.phones || []).length) box.append(pConvo(c));
   var us = unitsIn(townsOf(c));
   var uw = el("div"); uw.append(el("h3", null, "Voucher units in their towns (" + us.length + ")"));
   uw.append(us.length ? unitList(us) : el("div", "muted", "None open right now.")); box.append(uw);
@@ -917,32 +912,55 @@ function pDraftView(c, box) {
     var cl = el("button", "btn", "Close"); cl.type = "button"; cl.onclick = function () { delete P.drafts[c.key]; box.hidden = true; box.replaceChildren() }; bar.append(cl);
     box.append(bar, el("div", "muted", "Only a draft: nothing is sent until you send it yourself. Check it first."));
 }
-function pQuoBox(c, ph) {
+function pQuoBox(c) {
   var w = el("div"); w.append(el("h3", null, "Quo calls and texts"));
-  if (c.quo) {
-    w.append(el("div", "why", (c.quo.role === "caseworker" ? "Caseworker" : "Mentioned a program") + (c.quo.programs.length ? " · " + c.quo.programs.join(", ") : "") +
-      " · " + c.quo.calls + " calls, " + c.quo.texts + " texts · last " + when(c.quo.last) + " (" + c.quo.source + ")"));
-    var said = el("div", "msg"); said.append(el("small", null, "What they said"), document.createTextNode(c.quo.said)); w.append(said);
-  }
-  if (!ph) return w;
-  var full = P.full[ph];
-  if (!full) {
-    var lb = el("button", "btn", "Show the whole Quo conversation"); lb.type = "button";
-    lb.onclick = function () {
-      P.full[ph] = { loading: true }; renderPDetail();
-      call("sbFullThread", [S.token, ph], function (json) { P.full[ph] = JSON.parse(json); renderPDetail() }, function (x) { P.full[ph] = { error: String(x && x.message || x) }; renderPDetail() });
-    };
-    w.append(lb); return w;
-  }
-  var qt = el("div", "thread convo");
-  (full.thread || []).forEach(function (t) {
-    var m = el("div", "msg" + (t.d === "o" ? " out" : "") + (t.k === "c" ? " call" : ""));
-    m.append(el("small", null, when(t.at)), document.createTextNode(t.x || (t.m ? "Photo or file" : ""))); qt.append(m);
+  w.append(el("div", "why", (c.quo.role === "caseworker" ? "Caseworker" : "Mentioned a program") + (c.quo.programs.length ? " · " + c.quo.programs.join(", ") : "") +
+    " · " + c.quo.calls + " calls, " + c.quo.texts + " texts · last " + when(c.quo.last) + " (" + c.quo.source + ")"));
+  var said = el("div", "msg"); said.append(el("small", null, "What they said"), document.createTextNode(c.quo.said)); w.append(said);
+  return w;
+}
+// Pure (tests/leads.test.mjs runs this block): emails and every Quo thread for the contact's numbers, oldest first.
+// ---- convo:
+function convoItems(mailItems, threads) {
+  var items = [];
+  (mailItems || []).forEach(function (i) { items.push({ ch: "email", d: i.d, at: String(i.at || ""), s: i.s || "(no subject)", x: i.x || "" }) });
+  (threads || []).forEach(function (th) {
+    (th.thread || []).forEach(function (t) { items.push({ ch: t.k === "c" ? "call" : "text", d: t.d, at: String(t.at || ""), x: t.x || (t.m ? "Photo or file" : ""), ph: th.phone }) });
   });
-  if (full.loading) qt.append(el("div", "muted", "Loading the conversation from Quo…"));
-  else if (full.error) qt.append(el("div", "muted", "Couldn't load the conversation: " + full.error));
-  else if (!qt.childNodes.length) qt.append(el("div", "muted", "No texts or calls with this number on the Avi Rentals line."));
-  w.append(qt); setTimeout(function () { qt.scrollTop = qt.scrollHeight }, 0);
+  return items.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0 });
+}
+// ---- end convo
+function pLoadQuo(ph) {
+  P.full[ph] = { loading: true };
+  call("sbFullThread", [S.token, ph], function (json) { P.full[ph] = JSON.parse(json); renderPDetail() },
+    function (x) { P.full[ph] = { error: String(x && x.message || x) }; renderPDetail() });
+}
+// One conversation: their emails and the Quo texts/calls on every number we have for them (loaded when the contact opens).
+function pConvo(c) {
+  var w = el("div"), threads = [], notes = [];
+  var phones = (c.phones || []).concat((c.linked || []).filter(function (p) { return (c.phones || []).indexOf(p) < 0 }));
+  phones.forEach(function (ph) {
+    if (!P.full[ph]) pLoadQuo(ph);
+    var f = P.full[ph];
+    if (f.loading) notes.push("Loading Quo texts for " + pretty(ph) + "…");
+    else if (f.error) notes.push("Couldn't load Quo for " + pretty(ph) + ": " + f.error);
+    else threads.push({ phone: ph, thread: f.thread || [] });
+  });
+  var items = convoItems(c.mail && c.mail.items, threads);
+  var ne = items.filter(function (i) { return i.ch === "email" }).length, nq = items.length - ne;
+  w.append(el("h3", null, "Conversation: " + ne + (ne === 1 ? " email" : " emails") + ", " + nq + " on Quo"));
+  if ((c.linked || []).length) w.append(el("div", "muted", "Linked " + c.linked.map(pretty).join(", ") + ": a number in their emails that called or texted us as a caseworker."));
+  var t = el("div", "thread convo");
+  items.forEach(function (i) {
+    var m = el("div", "msg" + (i.d === "o" ? " out" : "") + (i.ch === "call" ? " call" : ""));
+    var tag = { email: "✉ Email", text: "💬 Quo text", call: "📞 Quo call" }[i.ch] + (i.ph && phones.length > 1 ? " " + pretty(i.ph) : "");
+    m.append(el("small", null, when(i.at) + " · " + tag + " · " + (i.d === "o" ? "Us" : "Them")));
+    if (i.ch === "email") m.append(el("b", null, i.s));
+    m.append(document.createTextNode((i.ch === "email" ? "\n" : "") + i.x)); t.append(m);
+  });
+  if (!items.length && !notes.length) t.append(el("div", "muted", "No emails, texts or calls yet."));
+  notes.forEach(function (n) { t.append(el("div", "muted", n)) });
+  w.append(t); setTimeout(function () { t.scrollTop = t.scrollHeight }, 0);
   return w;
 }
 
